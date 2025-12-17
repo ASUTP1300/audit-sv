@@ -1,0 +1,646 @@
+SECURITY AUDIT MVP
+EXTREME STEP-BY-STEP TECHNICAL TASK LIST (FOR JUNIOR DEVELOPER)
+MONOLITH • NO NOTIFICATIONS • CLEAN CODE REQUIRED
+ROOT PACKAGE: ru.sv.audit
+LANGUAGE: Kotlin • FRAMEWORK: Spring Boot 3 • JAVA: 17
+
+================================================================================
+0) GLOBAL RULES — MUST READ BEFORE ANY CODE
+================================================================================
+
+0.1 Architecture (Layered ONLY)
+- Controller → Service → Domain → Persistence
+- Dependencies must go downward only.
+  Controllers depend on Services and DTOs.
+  Services depend on Domain, Persistence (repositories), Checks, Reporting, Util.
+  Domain depends on nothing (no Spring/JPA).
+  Persistence depends on JPA only.
+
+0.2 Forbidden
+- WebFlux / Reactor
+- Coroutines
+- Any “reactive” HTTP client
+- Notifications (email/telegram/webhooks)
+- Running checks inside HTTP request threads
+
+0.3 Clean Code enforcement
+- One class = one responsibility
+- One check = one class
+- Methods should be small (aim 10–30 lines)
+- No “god classes”
+- No duplicated logic
+- Prefer private helper methods
+- Use descriptive names (no “tmp”, “data1”)
+- No commented-out code
+
+0.4 Package enforcement
+- Every Kotlin file MUST start with: package ru.sv.audit....
+- No other root packages allowed.
+
+0.5 Logging
+- Use SLF4J (Spring Boot default)
+- Log lifecycle events:
+  - audit created
+  - audit claimed
+  - audit started
+  - audit finished DONE / FAILED
+  - check failures (exceptions in checks) at WARN
+
+0.6 Timeouts & Safety limits
+- All network operations must have timeouts.
+- All “active” checks must have strict limits.
+- If consentActive=false, active checks MUST NEVER run.
+
+================================================================================
+1) FIXED PACKAGE STRUCTURE (MONOLITH)
+================================================================================
+
+ru.sv.audit
+ ├── AuditApplication.kt
+ ├── api
+ │   ├── controller
+ │   ├── dto
+ │   └── error
+ ├── domain
+ │   ├── enums
+ │   ├── model
+ │   └── scoring
+ ├── persistence
+ │   ├── entity
+ │   └── repository
+ ├── worker
+ │   ├── scheduler
+ │   └── service
+ ├── checks
+ │   ├── core
+ │   ├── passive
+ │   ├── active
+ │   └── dns
+ ├── reporting
+ └── util
+     ├── http
+     ├── dns
+     └── url
+
+================================================================================
+2) DATABASE SCHEMA & ENTITIES (MANDATORY)
+================================================================================
+
+2.1 Tables and columns (PostgreSQL)
+
+TABLE audits
+- id UUID PK
+- created_at TIMESTAMPTZ NOT NULL
+- updated_at TIMESTAMPTZ NOT NULL
+- status VARCHAR(32) NOT NULL
+- mode VARCHAR(32) NOT NULL
+- target_url TEXT NOT NULL
+- normalized_url TEXT NOT NULL
+- final_url TEXT NULL
+- host TEXT NULL
+- consent_active BOOLEAN NOT NULL
+- score INTEGER NULL
+- risk_level VARCHAR(32) NULL
+- error_code TEXT NULL
+- error_message TEXT NULL
+
+INDEX: idx_audits_status_created_at (status, created_at)
+
+TABLE audit_findings
+- id BIGSERIAL PK
+- audit_id UUID NOT NULL FK -> audits(id) ON DELETE CASCADE
+- code TEXT NOT NULL
+- title TEXT NOT NULL
+- category VARCHAR(32) NOT NULL
+- severity VARCHAR(32) NOT NULL
+- description TEXT NOT NULL
+- recommendation TEXT NOT NULL
+- evidence_json TEXT NOT NULL
+
+INDEX: idx_findings_audit_id (audit_id)
+
+TABLE audit_reports
+- audit_id UUID PK FK -> audits(id) ON DELETE CASCADE
+- summary_text TEXT NOT NULL
+- report_md TEXT NOT NULL
+- report_html TEXT NOT NULL
+- generated_at TIMESTAMPTZ NOT NULL
+
+2.2 Entity rules
+- Entities are in ru.sv.audit.persistence.entity
+- Entities have NO business logic
+- Enums stored as STRING
+- Relations are LAZY
+- Evidence stored as JSON string in evidenceJson
+
+================================================================================
+3) EXTREME TASK LIST
+================================================================================
+
+================================================================================
+TASK-1 — Initialize repository (ABSOLUTE BASICS)
+================================================================================
+Goal:
+Create a clean, readable repository with rules written down and a predictable layout.
+
+Step-by-step:
++ 1. Create project directory and enter it:
+   - mkdir security-audit-mvp
+   - cd security-audit-mvp
++ 2. Initialize git:
+   - git init
+   - git checkout -b main
++ 3. Create .gitignore in repo root (exact file name: .gitignore)
++ 4. Add ignore entries:
+   - /build/
+   - /.gradle/
+   - /.idea/
+   - /out/
+   - *.log
+   - .env
+   - *.iml
++ 5. Create .editorconfig in repo root (exact file name: .editorconfig)
++ 6. Paste rules:
+   - root=true
+   - charset=utf-8
+   - indent_style=space
+   - indent_size=4
+   - end_of_line=lf
+   - insert_final_newline=true
++ 7. Create README.md with exact sections:
+   - Project Purpose
+   - Non-Goals
+   - Architecture
+   - How to run
+   - API overview
+   - Clean Code rules
++ 8. Create CHANGELOG.md (can be empty except header)
++ 9. Create LICENSE (MIT or Apache-2.0)
++ 10. Commit:
+   - git add .
+   - git commit -m "chore: initial project setup"
+
+What NOT to do:
+- No application code yet
+
+Done when:
+- Repo has 1 commit
+- No IDE/build files tracked
+
+================================================================================
+TASK-2 — Create Gradle project (BOOTSTRAP)
+================================================================================
+Goal:
+Application builds and starts.
+
+Step-by-step:
++ 1. Generate Spring Boot Kotlin project (via IDE/Initializr) OR create manually.
++ 2. Ensure single Gradle project (no modules).
++ 3. Ensure Java toolchain is 17.
++ 4. In build.gradle.kts add plugins:
+   - org.springframework.boot
+   - io.spring.dependency-management
+   - kotlin("jvm")
+   - kotlin("plugin.spring")
+   - kotlin("plugin.jpa")
++ 5. Add dependencies (only):
+   - spring-boot-starter-web
+   - spring-boot-starter-validation
+   - spring-boot-starter-data-jpa
+   - flyway-core
+   - postgresql (runtimeOnly)
+   - flexmark-all (implementation)
+   - spring-boot-starter-test (testImplementation)
++ 6. Create main file:
+   - src/main/kotlin/ru/sv/audit/AuditApplication.kt
+7. Run:
+   - ./gradlew clean build
+   - ./gradlew bootRun
+
+What NOT to do:
+- No WebFlux, no coroutines, no extra deps.
+
+Done when:
+- build is green
+- app runs on port 8080
+
+================================================================================
+TASK-3 — Configuration (NO MAGIC VALUES)
+================================================================================
+Goal:
+Everything is configurable via application.yml + env vars.
+
+Step-by-step:
++ 1. Create src/main/resources/application.yml
++ 2. Add datasource with env vars:
+   - DB_URL, DB_USER, DB_PASSWORD
++ 3. Configure Flyway enabled
++ 4. Set JPA ddl-auto = validate
++ 5. Add worker settings:
+   - app.worker.enabled
+   - app.worker.fixedDelayMs
++ 6. Add http settings:
+   - app.http.connectTimeoutMs
+   - app.http.readTimeoutMs
+   - app.http.maxResponseBytes
++ 7. Add active limits:
+   - app.active.maxPorts
+   - app.active.maxParams
+   - app.active.maxRps
+   - app.active.durationSeconds
++ 8. Create @ConfigurationProperties classes:
+   - ru.sv.audit.util.config.WorkerProperties
+   - ru.sv.audit.util.config.HttpProperties
+   - ru.sv.audit.util.config.ActiveLimitsProperties
++ 9. Add @ConfigurationPropertiesScan to AuditApplication
+
+What NOT to do:
+- No hardcoded timeouts or URLs.
+
+Done when:
+- Changing yml/env changes behavior without code change.
+
+================================================================================
+TASK-4 — Database (Docker)
+================================================================================
+Goal:
+Run PostgreSQL locally with docker-compose.
+
+Step-by-step:
++ 1. Create docker-compose.yml in repo root.
++ 2. Add postgres service:
+   - image: postgres:16
+   - ports: 5432:5432
+   - env: POSTGRES_DB/USER/PASSWORD
+   - volume: pgdata
++ 3. Create .env with:
+   - POSTGRES_DB=audits
+   - POSTGRES_USER=audits
+   - POSTGRES_PASSWORD=audits
+   - DB_URL=jdbc:postgresql://localhost:5432/audits
+   - DB_USER=audits
+   - DB_PASSWORD=audits
+4. Run:
+   - docker compose up -d
+5. Start app:
+   - ./gradlew bootRun
+
+Done when:
+- App connects to DB, Flyway runs.
+
+================================================================================
+TASK-5 — Flyway Migration (SCHEMA FIRST)
+================================================================================
+Goal:
+Create schema via Flyway SQL.
+
+Step-by-step:
++ 1. Create folder: src/main/resources/db/migration
++ 2. Create file: V1__init.sql
++ 3. Add SQL for audits table with all columns.
++ 4. Add index: (status, created_at)
++ 5. Add SQL for audit_findings with FK on delete cascade.
++ 6. Add index: (audit_id)
++ 7. Add SQL for audit_reports with audit_id PK + FK.
+8. Run app and verify flyway executed.
+
+What NOT to do:
+- Do not use Hibernate auto schema generation.
+
+Done when:
+- Flyway executes successfully on empty DB.
+
+================================================================================
+TASK-6 — JPA ENTITIES (NO LOGIC)
+================================================================================
+Goal:
+Map schema to entities exactly.
+
+Step-by-step:
++ 1. Create enums in ru.sv.audit.domain.enums:
+   - AuditMode, AuditStatus, Severity, FindingCategory, RiskLevel
++ 2. Create package ru.sv.audit.persistence.entity
++ 3. Create AuditEntity with fields matching schema and @Enumerated STRING.
++ 4. Create AuditFindingEntity with ManyToOne LAZY to AuditEntity.
++ 5. Create AuditReportEntity with OneToOne LAZY and @MapsId.
++ 6. Add column names and TEXT columnDefinition for big strings.
+7. Start app and ensure no mapping errors.
+
+Done when:
+- App starts with clean entity mapping.
+
+================================================================================
+TASK-7 — Repositories (THIN)
+================================================================================
+Goal:
+Provide DB access via JpaRepository + minimal custom SQL.
+
+Step-by-step:
++ 1. Create package ru.sv.audit.persistence.repository
++ 2. Create repositories:
+   - AuditRepository : JpaRepository<AuditEntity, UUID>
+   - AuditFindingRepository : JpaRepository<AuditFindingEntity, Long>
+   - AuditReportRepository : JpaRepository<AuditReportEntity, UUID>
++ 3. Add to AuditRepository:
+   - selectNextQueuedId() using FOR UPDATE SKIP LOCKED
+   - markRunning(id) update guard QUEUED→RUNNING
+
+Done when:
+- Can save and retrieve audit.
+- Claim query compiles.
+
+================================================================================
+TASK-8 — Job Claiming Service (DB QUEUE)
+================================================================================
+Goal:
+Claim next audit id safely.
+
+Step-by-step:
++ 1. Create ru.sv.audit.worker.service.JobClaimService (@Service)
++ 2. Implement @Transactional fun claimNextAuditId(): UUID?
+   - id = repo.selectNextQueuedId()
+   - if null return null
+   - updated = repo.markRunning(id)
+   - if updated == 1 return id else return null
++ 3. Log claim results.
+
+Done when:
+- Duplicate claim is impossible in parallel.
+
+================================================================================
+TASK-9 — DTOs (API CONTRACT)
+================================================================================
+Goal:
+Define DTOs and validation.
+
+Step-by-step:
++ 1. Create ru.sv.audit.api.dto
++ 2. Create:
+   - CreateAuditRequest(url: String, mode: AuditMode?, consentActive: Boolean?)
+   - CreateAuditResponse(auditId: UUID, status: AuditStatus, normalizedUrl: String)
+   - FindingShortDto(code, title, category, severity)
+   - GetAuditResponse(…full fields…)
+   - GetReportResponse(auditId, format, content, generatedAt)
++ 3. Add validation:
+   - @NotBlank on url
+
+Done when:
+- Controllers can use DTOs only.
+
+================================================================================
+TASK-10 — URL Normalization (FAIL FAST)
+================================================================================
+Goal:
+Normalize and validate URL.
+
+Step-by-step:
++ 1. Create ru.sv.audit.util.url.UrlNormalizer
++ 2. Create NormalizedUrlResult(normalizedUrl: String, host: String)
++ 3. Implement normalize():
+   - trim
+   - prepend https:// if missing
+   - parse URI
+   - ensure host exists
+   - lowercase host
++ 4. Throw InvalidUrlException on errors (ru.sv.audit.api.error)
+
+Done when:
+- invalid URL returns 400 via controller advice.
+
+================================================================================
+TASK-11 — AuditApiService (ORCHESTRATION)
+================================================================================
+Goal:
+Business logic for REST API.
+
+Step-by-step:
++ 1. Create ru.sv.audit.api.service.AuditApiService (@Service)
++ 2. Dependencies:
+   - repositories, UrlNormalizer
++ 3. Implement createAudit():
+   - validate ACTIVE consent
+   - normalize url
+   - create AuditEntity with QUEUED
+   - save
+   - return CreateAuditResponse
++ 4. Implement getAudit():
+   - load audit else 404
+   - load top findings (optional: sort by severity)
+   - map to GetAuditResponse
++ 5. Implement getReport():
+   - audit must be DONE
+   - load AuditReportEntity
+   - return content (HTML/MARKDOWN)
+
+Done when:
+- REST endpoints work end-to-end after worker finishes.
+
+================================================================================
+TASK-12 — Controllers (THIN)
+================================================================================
+Goal:
+Expose API endpoints.
+
+Step-by-step:
++ 1. Create ru.sv.audit.api.controller.AuditController
++ 2. POST /audits:
+   - @Valid request
+   - call service
++ 3. GET /audits/{id}:
+   - call service
++ 4. GET /audits/{id}/report:
+   - format param default HTML
+   - call service
+
+Done when:
+- Controllers have no business logic.
+
+================================================================================
+TASK-13 — Error Handling (ONE FORMAT)
+================================================================================
+Goal:
+Unified errors with traceId.
+
+Step-by-step:
++ 1. Create ru.sv.audit.api.error.ApiErrorResponse(code, message, traceId)
++ 2. Create custom exceptions:
+   - InvalidUrlException (400)
+   - ActiveConsentRequiredException (400)
+   - AuditNotFoundException (404)
+   - ReportNotReadyException (409)
++ 3. Create TraceIdFilter adding X-Trace-Id and MDC.
++ 4. Create @RestControllerAdvice mapping exceptions to ApiErrorResponse.
+
+Done when:
+- all errors have same JSON structure.
+
+================================================================================
+TASK-14 — Scheduler (TRIGGER ONLY)
+================================================================================
+Goal:
+Run background worker polling.
+
+Step-by-step:
++ 1. Create ru.sv.audit.worker.scheduler.WorkerScheduler
++ 2. Inject AuditJobService and WorkerProperties
++ 3. @Scheduled fixedDelayString
++ 4. if disabled -> return
++ 5. call auditJobService.tickOnce()
+
+Done when:
+- polling runs periodically.
+
+================================================================================
+TASK-15 — AuditJobService (TEMPLATE METHOD)
+================================================================================
+Goal:
+Execute audit lifecycle and persist results.
+
+Step-by-step:
++ 1. Create ru.sv.audit.worker.service.AuditJobService
++ 2. Inject:
+   - JobClaimService
+   - repositories
+   - TargetResolver
+   - CheckRegistry + CheckRunner
+   - ScoringService
+   - ReportBuilder
++ 3. tickOnce():
+   - claim id
+   - if null return
+   - runJob(id)
++ 4. runJob(id) steps:
+   - load audit
+   - resolve final URL
+   - build context
+   - run checks
+   - persist findings
+   - compute score
+   - build report md/html
+   - persist report
+   - set audit DONE, score, risk
+   - on any exception: set FAILED with error fields
+
+Done when:
+- DONE audits have report.
+- FAILED audits have error fields.
+
+================================================================================
+TASK-16 — Checks Infrastructure (STRATEGY + REGISTRY)
+================================================================================
+Goal:
+Extensible check engine.
+
+Step-by-step:
+1. Create ru.sv.audit.domain.model.Finding
+2. Create ru.sv.audit.checks.core.AuditContext
+3. Create ru.sv.audit.checks.core.AuditCheck
+4. Create ru.sv.audit.checks.core.CheckRunner
+5. Create ru.sv.audit.checks.core.CheckRegistry:
+   - passive list
+   - dns list
+   - active list
+6. Ensure active checks only included when consentActive true.
+
+Done when:
+- adding new check does not change runner.
+
+================================================================================
+TASK-17 — Passive Checks (ONE CLASS PER CHECK)
+================================================================================
+Goal:
+Implement safe checks.
+
+Step-by-step:
+Create each check in ru.sv.audit.checks.passive:
+- HttpsAvailabilityCheck
+- HttpToHttpsRedirectCheck
+- TlsCertificateValidityCheck
+- SecurityHeadersCheck
+- SensitivePathsCheck
+
+Each:
+- implements AuditCheck
+- returns List<Finding>
+- uses ctx.http helper, not raw HttpClient
+
+Done when:
+- findings appear in DB.
+
+================================================================================
+TASK-18 — DNS Checks
+================================================================================
+Goal:
+SPF/DMARC checks.
+
+Step-by-step:
+1. Create ru.sv.audit.util.dns.DnsResolver
+2. Create ru.sv.audit.checks.dns.SpfCheck
+3. Create ru.sv.audit.checks.dns.DmarcCheck
+
+Done when:
+- DNS failures safe and findings generated.
+
+================================================================================
+TASK-19 — Active Checks (CONSENT REQUIRED)
+================================================================================
+Goal:
+Implement limited active checks.
+
+Step-by-step:
+Create each in ru.sv.audit.checks.active:
+- PortScanCheck
+- SqlInjectionHeuristicCheck
+- XssReflectionHeuristicCheck
+- LimitedLoadCheck
+
+Enforce:
+- audit mode ACTIVE
+- consentActive true
+- strict limits from config
+
+Done when:
+- never runs without consent.
+
+================================================================================
+TASK-20 — Scoring (PURE DOMAIN)
+================================================================================
+Goal:
+Deterministic scoring.
+
+Step-by-step:
+1. Create ru.sv.audit.domain.scoring.ScoringService
+2. calculate(findings)->ScoreResult(score, riskLevel)
+3. weights and mapping fixed.
+
+Done when:
+- tests pass.
+
+================================================================================
+TASK-21 — Reporting (BUILDER)
+================================================================================
+Goal:
+Generate Markdown and HTML.
+
+Step-by-step:
+1. Create ru.sv.audit.reporting.ReportBuilder
+2. buildMarkdown()
+3. toHtml() using flexmark
+4. persist AuditReportEntity
+
+Done when:
+- report endpoint returns HTML/MD.
+
+================================================================================
+TASK-22 — Tests
+================================================================================
+Goal:
+Minimum tests.
+
+Step-by-step:
++ 1. UrlNormalizerTest
++ 2. ScoringServiceTest
++ 3. Manual E2E checklist in README
+
+Done when:
+- tests green, manual works.

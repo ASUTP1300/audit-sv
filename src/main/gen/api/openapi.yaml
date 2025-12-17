@@ -1,0 +1,270 @@
+openapi: 3.0.1
+info:
+  title: OpenAPI definition
+  version: v0
+servers:
+- description: Generated server url
+  url: http://localhost:8887
+paths:
+  /audits:
+    post:
+      operationId: createAudit
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAuditRequest'
+        required: true
+      responses:
+        "201":
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/CreateAuditResponse'
+          description: Created
+      tags:
+      - audit-controller
+      x-content-type: application/json
+      x-accepts:
+      - '*/*'
+  /audits/{id}:
+    get:
+      operationId: getAudit
+      parameters:
+      - explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          format: uuid
+          type: string
+        style: simple
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/GetAuditResponse'
+          description: OK
+      tags:
+      - audit-controller
+      x-accepts:
+      - '*/*'
+  /audits/{id}/report:
+    get:
+      operationId: getReport
+      parameters:
+      - explode: false
+        in: path
+        name: id
+        required: true
+        schema:
+          format: uuid
+          type: string
+        style: simple
+      - explode: true
+        in: query
+        name: format
+        required: false
+        schema:
+          default: HTML
+          type: string
+        style: form
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: '#/components/schemas/GetReportResponse'
+          description: OK
+      tags:
+      - audit-controller
+      x-accepts:
+      - '*/*'
+components:
+  schemas:
+    CreateAuditRequest:
+      example:
+        mode: PASSIVE
+        consentActive: true
+        url: url
+      properties:
+        url:
+          type: string
+        mode:
+          enum:
+          - PASSIVE
+          - ACTIVE
+          type: string
+        consentActive:
+          type: boolean
+      required:
+      - url
+      type: object
+    CreateAuditResponse:
+      example:
+        auditId: 046b6c7f-0b8a-43b9-b35d-6489e6daee91
+        normalizedUrl: normalizedUrl
+        status: QUEUED
+      properties:
+        auditId:
+          format: uuid
+          type: string
+        status:
+          enum:
+          - QUEUED
+          - RUNNING
+          - DONE
+          - FAILED
+          type: string
+        normalizedUrl:
+          type: string
+      required:
+      - auditId
+      - normalizedUrl
+      - status
+      type: object
+    FindingShortDto:
+      example:
+        severity: CRITICAL
+        code: code
+        title: title
+        category: NETWORK
+      properties:
+        code:
+          type: string
+        title:
+          type: string
+        category:
+          enum:
+          - NETWORK
+          - ENCRYPTION
+          - CONTENT_SECURITY
+          - DNS
+          - VULNERABILITY
+          type: string
+        severity:
+          enum:
+          - CRITICAL
+          - HIGH
+          - MEDIUM
+          - LOW
+          - INFO
+          type: string
+      required:
+      - category
+      - code
+      - severity
+      - title
+      type: object
+    GetAuditResponse:
+      example:
+        normalizedUrl: normalizedUrl
+        riskLevel: CRITICAL
+        findings:
+        - severity: CRITICAL
+          code: code
+          title: title
+          category: NETWORK
+        - severity: CRITICAL
+          code: code
+          title: title
+          category: NETWORK
+        errorMessage: errorMessage
+        errorCode: errorCode
+        mode: PASSIVE
+        createdAt: 2000-01-23T04:56:07.000+00:00
+        score: 0
+        host: host
+        id: 046b6c7f-0b8a-43b9-b35d-6489e6daee91
+        targetUrl: targetUrl
+        finalUrl: finalUrl
+        consentActive: true
+        updatedAt: 2000-01-23T04:56:07.000+00:00
+        status: QUEUED
+      properties:
+        id:
+          format: uuid
+          type: string
+        createdAt:
+          format: date-time
+          type: string
+        updatedAt:
+          format: date-time
+          type: string
+        status:
+          enum:
+          - QUEUED
+          - RUNNING
+          - DONE
+          - FAILED
+          type: string
+        mode:
+          enum:
+          - PASSIVE
+          - ACTIVE
+          type: string
+        targetUrl:
+          type: string
+        normalizedUrl:
+          type: string
+        finalUrl:
+          type: string
+        host:
+          type: string
+        consentActive:
+          type: boolean
+        score:
+          format: int32
+          type: integer
+        riskLevel:
+          enum:
+          - CRITICAL
+          - HIGH
+          - MEDIUM
+          - LOW
+          - SAFE
+          type: string
+        errorCode:
+          type: string
+        errorMessage:
+          type: string
+        findings:
+          items:
+            $ref: '#/components/schemas/FindingShortDto'
+          type: array
+      required:
+      - consentActive
+      - createdAt
+      - findings
+      - id
+      - mode
+      - normalizedUrl
+      - status
+      - targetUrl
+      - updatedAt
+      type: object
+    GetReportResponse:
+      example:
+        auditId: 046b6c7f-0b8a-43b9-b35d-6489e6daee91
+        format: format
+        generatedAt: 2000-01-23T04:56:07.000+00:00
+        content: content
+      properties:
+        auditId:
+          format: uuid
+          type: string
+        format:
+          type: string
+        content:
+          type: string
+        generatedAt:
+          format: date-time
+          type: string
+      required:
+      - auditId
+      - content
+      - format
+      - generatedAt
+      type: object
+

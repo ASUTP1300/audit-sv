@@ -1,0 +1,26 @@
+server:
+  port: 8887
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/audit_db}
+    username: ${DB_USER:postgres}
+    password: ${DB_PASSWORD:postgres}
+  flyway:
+    enabled: true
+  jpa:
+    hibernate:
+      ddl-auto: validate
+
+app:
+  worker:
+    enabled: true
+    fixedDelayMs: 5000
+  http:
+    connectTimeoutMs: 5000
+    readTimeoutMs: 10000
+    maxResponseBytes: 1048576
+  active:
+    maxPorts: 100
+    maxParams: 20
+    maxRps: 10
+    durationSeconds: 60

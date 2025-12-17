@@ -1,0 +1,12 @@
+/build/
+/.gradle/
+/.idea/
+/out/
+*.log
+.env
+*.iml
+
+# Project exclude paths
+/report/build/
+/report/build/classes/kotlin/main/
+/report/build/classes/kotlin/test/
